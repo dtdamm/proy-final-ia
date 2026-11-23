@@ -1,0 +1,135 @@
+- id: q01
+  question: "How many studies did the review finally include, and how many were peer-reviewed versus grey literature?"
+  type: factual
+  language: en
+  expected_answer: "114 studies: 74 peer-reviewed (white literature) and 40 grey literature."
+  expected_pages: [8, 10]
+  evidence: "114 final studies (74 white literature and 40 grey literature sources)"
+- id: q02
+  question: "¿Qué bases de datos bibliográficas se usaron para buscar los estudios revisados por pares?"
+  type: factual
+  language: es
+  expected_answer: "ACM Digital Library, IEEE Xplore, Scopus, SpringerLink y Google Scholar."
+  expected_pages: [6, 7]
+  evidence: "ACM Digital Library, IEEE Xplore, Scopus, SpringerLink, and Google Scholar."
+- id: q03
+  question: "What is the most frequently reported reason for using LLM-based multi-agent systems for code generation, and in how many studies?"
+  type: factual
+  language: en
+  expected_answer: "Performance enhancement, reported by 11 of 114 studies (9.65%)."
+  expected_pages: [11]
+  evidence: "performance enhancement is the most frequently reported category"
+- id: q04
+  question: "Why did the authors choose a multi-vocal literature review instead of a traditional systematic literature review?"
+  type: factual
+  language: en
+  expected_answer: "Because the evidence is spread across peer-reviewed and grey literature, and the topic is fast-moving and driven by industry practice."
+  expected_pages: [5, 6]
+  evidence: "this study adopts an MLR rather than a traditional SLR"
+- id: q05
+  question: "According to Table 9, how many studies used SWE-Bench and what is its approximate dataset size?"
+  type: table
+  language: en
+  expected_answer: "SWE-Bench was used in 6 studies and has 2294 real-world issues."
+  expected_pages: [14, 16]
+  evidence: "It contains 2294 real-world software issues"
+- id: q06
+  question: "According to Table 10, how many papers used GPT-4 (including Turbo) models?"
+  type: table
+  language: en
+  expected_answer: "16 papers."
+  expected_pages: [18]
+  evidence: "GPT-4 (incl. Turbo) 16"
+- id: q07
+  question: "En la Tabla 9, ¿qué métrica (no benchmark) fue utilizada en cinco estudios?"
+  type: table
+  language: es
+  expected_answer: "La métrica pass@k, usada en cinco estudios."
+  expected_pages: [17]
+  evidence: "the pass@k metric was utilized in five studies"
+- id: q08
+  question: "In Table 1, how many studies did the survey by He et al. (2025) cover, and what type of study is it?"
+  type: table
+  language: en
+  expected_answer: "He et al. (2025) is a survey covering 71 studies."
+  expected_pages: [5]
+  evidence: "He et al. (2025) Survey 71"
+- id: q09
+  question: "According to Fig. 2a, in which year was there a notable increase in peer-reviewed studies, and how many were published that year?"
+  type: figure
+  language: en
+  expected_answer: "2024, with 42 peer-reviewed studies (29 conference papers, 11 journal articles, 2 workshop papers)."
+  expected_pages: [10, 11]
+  evidence: "there was a notable increase in research activity in 2024, with 42 studies published."
+- id: q10
+  question: "Según la Fig. 3, ¿qué solución ayuda con ataques de código, costo computacional y dependencias?"
+  type: figure
+  language: es
+  expected_answer: "Los mecanismos de monitoreo de agentes (agent monitoring mechanisms), una solución transversal."
+  expected_pages: [19, 20]
+  evidence: "monitoring mechanisms of agents can address code attacks"
+- id: q11
+  question: "What are the seven categories of challenges reported for LLM-based multi-agent systems for code generation?"
+  type: factual
+  language: en
+  expected_answer: "Correctness and reliability, security and privacy, computational and resource constraints, context and memory limitations, benchmark, verification, and prompt engineering challenges."
+  expected_pages: [2, 19, 22]
+  evidence: "The reviewed studies highlight seven major challenges in agent-based systems for code generation"
+- id: q12
+  question: "¿Qué soluciones se reportan para los riesgos de seguridad y privacidad de los agentes?"
+  type: factual
+  language: es
+  expected_answer: "Entornos de ejecución aislados, monitoreo de archivos de configuración y código generado, protección de datos (DLP, auditoría, gestión de secretos) y modelos locales de código abierto."
+  expected_pages: [20]
+  evidence: "isolated execution environments"
+- id: q13
+  question: "Which benchmark was most frequently used, how many studies used it, and how many benchmarks were identified in total?"
+  type: factual
+  language: en
+  expected_answer: "HumanEval, used in 29 studies; 37 benchmarks were identified across 52 studies."
+  expected_pages: [12]
+  evidence: "29 selected studies employed the HumanEval benchmark"
+- id: q14
+  question: "How many LLM usages were identified, and how do closed-source and open-source models split?"
+  type: factual
+  language: en
+  expected_answer: "83 usages: 57 closed-source and 26 open-source models."
+  expected_pages: [18, 19]
+  evidence: "57 correspond to closed-source models, while 26 correspond to open-source models."
+- id: q15
+  question: "¿Cuáles son las seis categorías de direcciones futuras de investigación identificadas?"
+  type: factual
+  language: es
+  expected_answer: "Arquitectura y optimización de agentes, agentes seguros, memoria más inteligente, benchmarks avanzados, sistemas multimodales y colaboración humano-IA."
+  expected_pages: [22, 24, 25]
+  evidence: "categorizes future research on LLM-based agent systems for code generation into six key areas"
+- id: q16
+  question: "How much money (in euros) did Business Finland grant to the MAISA project?"
+  type: unanswerable
+  language: en
+  expected_answer: "unanswerable"
+  expected_pages: []
+- id: q17
+  question: "¿Cuál es el puntaje pass@1 de MetaGPT en HumanEval según la revisión?"
+  type: unanswerable
+  language: es
+  expected_answer: "unanswerable"
+  expected_pages: []
+- id: q18
+  question: "How many of the reviewed studies used GPT-5?"
+  type: unanswerable
+  language: en
+  expected_answer: "unanswerable"
+  expected_pages: []
+- id: q19
+  question: "What does the review conclude about using quantum computing for multi-agent code generation?"
+  type: unanswerable
+  language: en
+  expected_answer: "unanswerable"
+  expected_pages: []
+- id: q20
+  question: "What is the average dollar cost per task of multi-agent code generation systems reported in the review?"
+  type: unanswerable
+  language: en
+  expected_answer: "unanswerable"
+  expected_pages: []
