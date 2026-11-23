@@ -51,6 +51,11 @@ def test_retrieval_eval_scores_each_method_and_skips_unanswerable():
     assert "| hybrid+rerank | 1.000 | 1.000 |" in retrieval_eval.to_markdown(scores, 1)
 
 
+def test_retrieval_eval_without_reranker_reports_three_methods():
+    scores = asyncio.run(retrieval_eval.evaluate(FakeRetriever(), QUESTIONS, retrieval_eval.METHODS[:-1]))
+    assert list(scores) == ["bm25", "knn", "hybrid"]
+
+
 def test_answer_eval_judges_answers_and_checks_refusals():
     def api(request: httpx.Request) -> httpx.Response:
         refuse = b"France" in request.content

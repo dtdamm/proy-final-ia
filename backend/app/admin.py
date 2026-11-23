@@ -40,15 +40,21 @@ async def health(svc) -> dict:
         async with svc.pool.connection() as conn:
             await conn.execute("SELECT 1")
 
+    async def rerank():
+        if s.rerank_enabled:
+            await get_ok(f"{s.vllm_rerank_url}/health")
+
     results = dict(await asyncio.gather(
         probe("postgres", pg),
         probe("redis", svc.redis.ping),
         probe("opensearch", lambda: get_ok(f"{s.opensearch_url}/_cluster/health")),
         probe("vllm_embed", lambda: get_ok(f"{s.vllm_embed_url}/health")),
-        probe("vllm_rerank", lambda: get_ok(f"{s.vllm_rerank_url}/health")),
+        probe("vllm_rerank", rerank),
         probe("ollama", lambda: get_ok(f"{s.ollama_base_url}/api/version")),
     ))
-    return {"status": "ok" if all(v == "ok" for v in results.values()) else "degraded", "services": results}
+    if not s.rerank_enabled:
+        results["vllm_rerank"] = "disabled"
+    return {"status": "ok" if all(v in ("ok", "disabled") for v in results.values()) else "degraded", "services": results}
 
 
 def _filters(frm: date | None, to: date | None, mode: str | None, model: str | None, q: str | None = None):

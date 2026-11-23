@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     embed_query_prefix: str = ""
     embed_passage_prefix: str = ""
     rerank_model: str = "BAAI/bge-reranker-v2-m3"
+    # Off by default: both vLLM CPU servers together do not fit in an 8 GB Docker VM.
+    rerank_enabled: bool = False
 
     ollama_base_url: str = "http://host.docker.internal:11434"
     generator_model: str = "qwen3:4b"
@@ -26,7 +28,7 @@ class Settings(BaseSettings):
 
     admin_password: str = ""
 
-    # Hybrid search returns HYBRID_TOP_K Chunks; the reranker keeps RERANK_TOP_K for the agent.
+    # Hybrid search returns HYBRID_TOP_K Chunks; the reranker (or, when off, hybrid order) keeps RERANK_TOP_K.
     hybrid_top_k: int = 20
     rerank_top_k: int = 5
     answer_cache_ttl_s: int = 7 * 24 * 3600

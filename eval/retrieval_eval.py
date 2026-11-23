@@ -1,5 +1,6 @@
 """Retrieval eval: BM25, kNN, hybrid and hybrid+rerank on the Evaluation set, scored with
 recall@5 and MRR by page match against `expected_pages`. Unanswerable questions are skipped.
+hybrid+rerank runs only when the reranker answers its health check (it is off by default).
 
 Run: docker compose --profile eval run --rm eval eval.retrieval_eval
 """
@@ -50,12 +51,20 @@ async def ranked_pages(r: Retriever, question: str, method: str, vector: list[fl
     return [c.page for c in chunks]
 
 
-async def evaluate(r: Retriever, questions: list[dict]) -> dict[str, tuple[float, float]]:
+async def reranker_reachable(r: Retriever) -> bool:
+    try:
+        (await r.http.get(f"{r.s.vllm_rerank_url}/health", timeout=5)).raise_for_status()
+        return True
+    except httpx.HTTPError:
+        return False
+
+
+async def evaluate(r: Retriever, questions: list[dict], methods: list[str] = METHODS) -> dict[str, tuple[float, float]]:
     answerable = [q for q in questions if not is_unanswerable(q)]
-    totals = {m: [0.0, 0.0] for m in METHODS}
+    totals = {m: [0.0, 0.0] for m in methods}
     for q in answerable:
         vector = await r.embed_query(q["question"])
-        for m in METHODS:
+        for m in methods:
             recall, rr = page_scores(await ranked_pages(r, q["question"], m, vector), q["expected_pages"])
             totals[m][0] += recall
             totals[m][1] += rr
@@ -75,7 +84,9 @@ def to_markdown(scores: dict[str, tuple[float, float]], n: int) -> str:
 async def main() -> None:
     questions = load_questions(Path(os.environ.get("QUESTIONS", EVAL_DIR / "questions.yaml")))
     async with httpx.AsyncClient(timeout=120) as http:
-        scores = await evaluate(Retriever(http, get_settings()), questions)
+        r = Retriever(http, get_settings())
+        methods = METHODS if await reranker_reachable(r) else METHODS[:-1]
+        scores = await evaluate(r, questions, methods)
     out = EVAL_DIR / "results" / "retrieval.md"
     out.parent.mkdir(exist_ok=True)
     out.write_text(to_markdown(scores, sum(not is_unanswerable(q) for q in questions)))

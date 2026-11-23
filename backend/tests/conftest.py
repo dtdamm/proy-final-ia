@@ -52,6 +52,7 @@ class ModelServers:
     def __init__(self):
         self.calls: dict[str, int] = {"embed": 0, "rerank": 0, "search": 0}
         self.fail_search = False
+        self.fail_rerank = False
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content or b"{}")
@@ -60,6 +61,8 @@ class ModelServers:
             return httpx.Response(200, json={"data": [{"index": i, "embedding": [0.1, 0.2, 0.3]} for i, _ in enumerate(body["input"])]})
         if request.url.path == "/v1/rerank":
             self.calls["rerank"] += 1
+            if self.fail_rerank:
+                raise httpx.ConnectError("reranker down")
             # Reverse the hybrid order so rerank visibly changes the ranking.
             n = len(body["documents"])
             results = [{"index": i, "relevance_score": (i + 1) / n} for i in range(n)]
@@ -127,7 +130,7 @@ def generator():
 
 @pytest.fixture
 def settings(db):
-    return Settings(database_url=db, admin_password="s3cret", generator_model="stub-gen")
+    return Settings(database_url=db, admin_password="s3cret", generator_model="stub-gen", rerank_enabled=True)
 
 
 @pytest.fixture

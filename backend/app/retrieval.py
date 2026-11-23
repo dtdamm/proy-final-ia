@@ -3,12 +3,15 @@ hybrid search (OpenSearch), and reranking (vLLM). Ingest and eval reuse this mod
 
 import hashlib
 import json
+import logging
 import time
 from dataclasses import dataclass
 
 import httpx
 
 from .config import Settings
+
+log = logging.getLogger(__name__)
 
 # Equal weights: the retrieval eval (eval/results/) is where a different split would have to earn its place.
 HYBRID_WEIGHTS = [0.5, 0.5]
@@ -149,11 +152,17 @@ class Retriever:
         return out
 
     async def retrieve(self, question: str) -> Retrieval:
-        """The answering pipeline: hybrid top HYBRID_TOP_K, then rerank to RERANK_TOP_K."""
+        """The answering pipeline: hybrid top HYBRID_TOP_K, then rerank to RERANK_TOP_K.
+
+        With RERANK_ENABLED off, or the reranker unreachable, the hybrid top RERANK_TOP_K is used."""
         start = time.perf_counter()
         vector = await self.embed_query(question)
         candidates = await self.hybrid(question, vector, self.s.hybrid_top_k)
         retrieval_ms = _ms(start)
-        start = time.perf_counter()
-        top = await self.rerank(question, candidates, self.s.rerank_top_k)
-        return Retrieval(top, retrieval_ms, _ms(start))
+        if self.s.rerank_enabled:
+            start = time.perf_counter()
+            try:
+                return Retrieval(await self.rerank(question, candidates, self.s.rerank_top_k), retrieval_ms, _ms(start))
+            except httpx.HTTPError as e:
+                log.warning("reranker unreachable, using hybrid order: %s", e)
+        return Retrieval(candidates[: self.s.rerank_top_k], retrieval_ms, 0)

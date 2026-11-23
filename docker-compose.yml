@@ -17,6 +17,7 @@ x-app-env: &app-env
   VISION_MODEL: ${VISION_MODEL}
   HYBRID_TOP_K: ${HYBRID_TOP_K:-20}
   RERANK_TOP_K: ${RERANK_TOP_K:-5}
+  RERANK_ENABLED: ${RERANK_ENABLED:-false}
   ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
 
 x-vllm: &vllm
@@ -90,10 +91,13 @@ services:
     <<: *vllm
     command: ${EMBED_MODEL} --port 8000 ${VLLM_EMBED_ARGS:-}
 
+  # Optional (extra points only): both vLLM CPU servers together do not fit in an 8 GB Docker VM.
+  # Enable with `--profile rerank` (or COMPOSE_PROFILES=rerank) and RERANK_ENABLED=true, on >10 GB of Docker RAM.
   vllm-rerank:
     <<: *vllm
+    profiles: ["rerank"]
     command: ${RERANK_MODEL} --port 8000 ${VLLM_RERANK_ARGS:-}
-    # Ingest does not need the reranker; starting it afterwards keeps peak memory inside a 4 GB Docker VM.
+    # Ingest does not need the reranker; starting it afterwards keeps Docling and two model servers apart.
     depends_on:
       ingest:
         condition: service_completed_successfully
@@ -180,8 +184,6 @@ services:
       opensearch:
         condition: service_healthy
       vllm-embed:
-        condition: service_healthy
-      vllm-rerank:
         condition: service_healthy
       ingest:
         condition: service_completed_successfully

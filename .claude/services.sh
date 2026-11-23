@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Local dev services for Article Q&A: native Ollama on the Mac + the Docker Compose stack.
 # Usage: .claude/services.sh up|down|status|logs [service]
+# The reranker is off by default; to run it set COMPOSE_PROFILES=rerank and RERANK_ENABLED=true in .env.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -38,7 +39,7 @@ case "${1:-status}" in
     docker compose ps
     ;;
   down)
-    docker compose down  # keeps the named volumes (data, model caches)
+    docker compose --profile '*' down  # every profile, so an optional reranker stops too; keeps the named volumes
     stop_ollama
     ;;
   status)
