@@ -1,7 +1,5 @@
 # Product
 
-<!-- impeccable:product-schema 1 -->
-
 All facts below are inferred from `docs/build-brief.md`, `GLOSSARY.md` and the rubric images; no interview was run (built by a subagent with no answer channel).
 
 ## Platform
