@@ -113,7 +113,7 @@ function Kpis({ s }: { s: AdminSummary }) {
     {
       label: 'Aciertos de caché',
       value: fmtPct(s.cache.hit_rate),
-      note: `${fmtMs(s.cache.latency_avg_hit_ms)} con caché · ${fmtMs(s.cache.latency_avg_miss_ms)} sin caché`,
+      note: `${fmtMs(s.cache.latency_avg_hit_ms)} con caché\n${fmtMs(s.cache.latency_avg_miss_ms)} sin caché`,
     },
   ];
   return (

@@ -157,6 +157,7 @@
 }
 
 .kpi-note {
+  white-space: pre-line;
   font-size: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -637,6 +638,9 @@ svg.line polyline {
   }
   .kpi-value {
     font-size: 22px;
+  }
+  .kpi:last-child:nth-child(odd) {
+    grid-column: span 2;
   }
   .stage-list {
     grid-template-columns: repeat(2, auto);

@@ -88,11 +88,11 @@ export function AdminPage() {
   return (
     <div className="page page-admin">
       <AppHeader>
-        <a className="header-link" href="/">
+        <a className="header-link" href="/" aria-label="Volver al chat">
           <ArrowLeft size={16} aria-hidden="true" /> <span>Volver al chat</span>
         </a>
         {token && (
-          <button type="button" className="header-button" onClick={() => logOut(null)}>
+          <button type="button" className="header-button" onClick={() => logOut(null)} aria-label="Cerrar sesión">
             <LogOut size={16} aria-hidden="true" /> <span>Cerrar sesión</span>
           </button>
         )}
