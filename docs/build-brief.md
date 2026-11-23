@@ -32,7 +32,9 @@ An agent that answers Questions about one Article (`1-s2.0-S0164121226003754-mai
 
 ## Retrieval and answering
 
-- Pipeline: hybrid search top 20, rerank to top 5, then the agent answers.
+- Pipeline: hybrid search top 20, keep the top 5, then the agent answers. The reranker (rerank 20 to 5)
+  is optional and off by default (`RERANK_ENABLED`); it does not fit an 8 GB Docker VM next to the
+  embedding server. See `docs/backend-notes.md`.
 - Record the top-k and chunk size in the README, with the reason for each.
 - Answer only from the Article. Cite section and page. When nothing supports an answer, set `unanswerable=true` and say so instead of inventing one.
 - Reply in the Question's language. UI text is Spanish; code and docs are English.
@@ -72,13 +74,13 @@ GET /api/admin/turns/{id} -> item above + latency_ms by stage + retrieved: [{chu
 ## Evaluation (rubric criterion 4 plus extra points)
 
 - `eval/questions.yaml`: about 20 Questions. 15 or more are answerable; some ask about tables and figures. 5 are Unanswerable. Each has `expected_answer`, `expected_pages`, `type`.
-- Retrieval eval: BM25, kNN, hybrid and hybrid+rerank, scored with recall@5 and MRR against `expected_pages`. This is the evidence that hybrid search and rerank help.
+- Retrieval eval: BM25, kNN, hybrid, and hybrid+rerank when the reranker is running, scored with recall@5 and MRR against `expected_pages`. This is the evidence that hybrid search (and rerank, when on) help.
 - Answer eval: run every Question through `/api/ask`. An LLM-as-judge scores faithfulness and answer relevance, and checks that Unanswerable questions are refused.
 - Results go in `eval/results/` as Markdown and are summarised in the README.
 
 ## Extra points targeted
 
-Reranking with evidence, LLM-as-judge, streaming in the UI, Qwen-VL Figure descriptions.
+LLM-as-judge, streaming in the UI, Qwen-VL Figure descriptions. Reranking is optional (off by default) for memory reasons.
 
 ## Out of scope
 

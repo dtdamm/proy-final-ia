@@ -95,7 +95,8 @@ export interface RetrievedChunk {
   page: number;
   rank: number;
   hybrid_score: number;
-  rerank_score: number;
+  /** null when the reranker is off (RERANK_ENABLED=false) or unreachable. */
+  rerank_score: number | null;
 }
 
 export interface AdminTurnDetail extends AdminTurn {

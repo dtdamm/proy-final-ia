@@ -1,0 +1,244 @@
+# One `docker compose up` brings up the whole stack. Settings come from .env (see .env.example).
+# Start order: data stores and model servers -> ollama-pull -> ingest (one-shot) -> backend -> frontend -> ngrok.
+name: article-qa
+
+x-app-env: &app-env
+  DATABASE_URL: postgresql://${POSTGRES_USER:-rag}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-rag}
+  REDIS_URL: redis://redis:6379/0
+  OPENSEARCH_URL: http://opensearch:9200
+  VLLM_EMBED_URL: http://vllm-embed:8000
+  VLLM_RERANK_URL: http://vllm-rerank:8000
+  EMBED_MODEL: ${EMBED_MODEL}
+  RERANK_MODEL: ${RERANK_MODEL}
+  EMBED_QUERY_PREFIX: ${EMBED_QUERY_PREFIX:-}
+  EMBED_PASSAGE_PREFIX: ${EMBED_PASSAGE_PREFIX:-}
+  OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+  GENERATOR_MODEL: ${GENERATOR_MODEL}
+  VISION_MODEL: ${VISION_MODEL}
+  HYBRID_TOP_K: ${HYBRID_TOP_K:-20}
+  RERANK_TOP_K: ${RERANK_TOP_K:-5}
+  RERANK_ENABLED: ${RERANK_ENABLED:-false}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
+
+x-vllm: &vllm
+  image: ${VLLM_CPU_IMAGE}
+  # vLLM's engine process exchanges tensors through /dev/shm; Docker's 64 MB default is too small.
+  shm_size: 512m
+  environment:
+    HF_TOKEN: ${HF_TOKEN:-}
+    HF_HOME: /root/.cache/huggingface
+  volumes:
+    - hf-cache:/root/.cache/huggingface
+  healthcheck:
+    test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+    interval: 15s
+    timeout: 5s
+    retries: 5
+    # First start downloads the model from Hugging Face.
+    start_period: 15m
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-rag}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-rag}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./backend/db/init.sql:/docker-entrypoint-initdb.d/001-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    # Every key is a cache (answers, query embeddings, Chat history backed by Postgres), so LRU eviction is safe.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  opensearch:
+    image: opensearchproject/opensearch:2.19.7
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_JAVA_OPTS: -Xms256m -Xmx256m
+    ulimits:
+      nofile: { soft: 65536, hard: 65536 }
+    volumes:
+      - osdata:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
+  vllm-embed:
+    <<: *vllm
+    command: ${EMBED_MODEL} --port 8000 ${VLLM_EMBED_ARGS:-}
+
+  # Optional (extra points only): both vLLM CPU servers together do not fit in an 8 GB Docker VM.
+  # Enable with `--profile rerank` (or COMPOSE_PROFILES=rerank) and RERANK_ENABLED=true, on >10 GB of Docker RAM.
+  vllm-rerank:
+    <<: *vllm
+    profiles: ["rerank"]
+    command: ${RERANK_MODEL} --port 8000 ${VLLM_RERANK_ARGS:-}
+    # Ingest does not need the reranker; starting it afterwards keeps Docling and two model servers apart.
+    depends_on:
+      ingest:
+        condition: service_completed_successfully
+
+  # Optional: Ollama inside Compose (CPU only). Default is native Ollama on the Mac, see .env.example.
+  ollama:
+    profiles: ["ollama"]
+    image: ollama/ollama:0.40.17
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # One-shot: pull the generator and the vision model into whichever Ollama OLLAMA_BASE_URL points at.
+  ollama-pull:
+    image: curlimages/curl:8.20.0
+    environment:
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      MODELS: ${GENERATOR_MODEL} ${VISION_MODEL}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        set -e
+        for m in $$MODELS; do
+          echo "pulling $$m from $$OLLAMA_BASE_URL"
+          curl -fsS --max-time 3600 "$$OLLAMA_BASE_URL/api/pull" -d "{\"model\":\"$$m\",\"stream\":false}"
+          echo
+        done
+    depends_on:
+      ollama:
+        condition: service_healthy
+        required: false
+    restart: "no"
+
+  # One-shot: Docling -> Chunks + Figure descriptions -> embeddings -> OpenSearch. Skips when the index has data.
+  ingest:
+    build:
+      context: .
+      dockerfile: ingest/Dockerfile
+    environment:
+      <<: *app-env
+      HF_TOKEN: ${HF_TOKEN:-}
+      HF_HOME: /root/.cache/huggingface
+      CHUNK_MAX_TOKENS: ${CHUNK_MAX_TOKENS:-512}
+      ARTICLE_PATH: /data/article.pdf
+    volumes:
+      - hf-cache:/root/.cache/huggingface
+      - ./1-s2.0-S0164121226003754-main.pdf:/data/article.pdf:ro
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    depends_on:
+      opensearch:
+        condition: service_healthy
+      vllm-embed:
+        condition: service_healthy
+      ollama-pull:
+        condition: service_completed_successfully
+    restart: "no"
+
+  backend:
+    build: ./backend
+    environment: *app-env
+    ports:
+      - 127.0.0.1:${BACKEND_PORT:-8000}:8000
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      opensearch:
+        condition: service_healthy
+      vllm-embed:
+        condition: service_healthy
+      ingest:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - 127.0.0.1:${FRONTEND_PORT:-8080}:80
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  ngrok:
+    image: ngrok/ngrok:3-alpine
+    command: ["http", "frontend:80", "--log", "stdout"]
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}
+    ports:
+      - 127.0.0.1:4040:4040
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4040/api/tunnels | grep -q public_url"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    depends_on:
+      frontend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Evaluation runner (not started by `up`): docker compose --profile eval run --rm eval eval.retrieval_eval
+  eval:
+    profiles: ["eval"]
+    build: ./backend
+    environment:
+      <<: *app-env
+      API_URL: http://backend:8000
+    volumes:
+      - ./eval:/srv/eval
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    entrypoint: ["python", "-m"]
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  redisdata:
+  osdata:
+  hf-cache:
+  ollama-models:

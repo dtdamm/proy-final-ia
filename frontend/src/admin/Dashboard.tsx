@@ -247,7 +247,7 @@ function TurnDetail({ id, token, onAuthLost }: { id: string; token: string; onAu
                     <td>{c.section}</td>
                     <td className="num">{c.page}</td>
                     <td className="num">{c.hybrid_score.toFixed(3)}</td>
-                    <td className="num">{c.rerank_score.toFixed(3)}</td>
+                    <td className="num">{c.rerank_score?.toFixed(3) ?? '—'}</td>
                   </tr>
                 ))}
               </tbody>
