@@ -144,11 +144,18 @@ async def ingest(http: httpx.AsyncClient, s: Settings, load_chunks: Callable[[],
 
 def convert(path: str) -> DoclingDocument:
     from docling.datamodel.base_models import InputFormat
+    from docling.datamodel.accelerator_options import AcceleratorOptions
     from docling.datamodel.pipeline_options import PdfPipelineOptions
+    from docling.datamodel.settings import settings
     from docling.document_converter import DocumentConverter, PdfFormatOption
 
+    # One page at a time, 2 threads: Docling at its defaults was OOM-killed in a 4 GB Docker VM.
+    settings.perf.page_batch_size = 1
     # The Article PDF has a text layer, so OCR is off. Picture images are kept for Figure descriptions.
-    opts = PdfPipelineOptions(do_ocr=False, do_table_structure=True, generate_picture_images=True, images_scale=2.0)
+    opts = PdfPipelineOptions(
+        do_ocr=False, do_table_structure=True, generate_picture_images=True, images_scale=1.5,
+        layout_batch_size=1, table_batch_size=1, accelerator_options=AcceleratorOptions(num_threads=2),
+    )
     return DocumentConverter(format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=opts)}).convert(path).document
 
 

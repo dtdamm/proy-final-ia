@@ -42,6 +42,17 @@ Docker Desktop here has 3.83 GiB RAM, 4 CPUs and a 51 GB disk. Docker settings w
   after space is freed. If it is still killed, the VM needs more RAM (a Docker setting, the
   user's call) or OpenSearch's heap must shrink below 512m.
 
+### Retry on a 4 GB VM after freeing disk (2026-11-23): OOM
+
+- OpenSearch heap is now 256m. Docling runs one page at a time on 2 threads at image scale 1.5.
+- vllm-embed became healthy, then its worker was killed (`exit code: -9`) twice: at 20:12:30 and at
+  20:17:06 UTC. Both kills happened while ingest ran Docling. Ingest itself exited with 137.
+- Peak memory per container from `docker stats` (5 s samples): vllm-embed 2942 MiB, ingest 2755 MiB,
+  opensearch 625 MiB, postgres 55 MiB, redis 21 MiB. The vLLM peak is at model load; it is
+  about 1.2 GiB steady.
+- Docling and the embedding server do not fit in 3.8 GiB together. Raise the Docker VM to 8 GB,
+  or run ingest on the host, outside Docker.
+
 ## Retrieval settings and why
 
 - Chunk size 512 tokens of the embedding tokenizer (`CHUNK_MAX_TOKENS`). Docling's HybridChunker
