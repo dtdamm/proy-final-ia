@@ -19,6 +19,29 @@ the database in `docs/schema.md`.
   needs a re-ingest (`docker compose down`, `docker volume rm article-qa_osdata`, `up`).
 - All model names, URLs and vLLM args are `.env` settings (`.env.example`).
 
+## Fitting a 4 GB Docker VM
+
+Docker Desktop here has 3.83 GiB RAM, 4 CPUs and a 51 GB disk. Docker settings were not changed.
+
+- `shm_size: 512m` on both vLLM services: the engine exchanges tensors through `/dev/shm`, and
+  Docker's 64 MB default made startup fail.
+- `--enforce-eager`: torch.compile warm-up got the worker killed (`exit code: -9`) with ~1 GB free.
+  Eager mode with an explicit KV size also skips the warm-up pass.
+- `--kv-cache-memory-bytes 134217728` (128 MiB, room for ~1,150 tokens, enough for one 1,024-token
+  request). The vLLM CPU worker refuses to start when the requested KV cache exceeds free memory,
+  and the 1 GiB default (`VLLM_CPU_KVCACHE_SPACE`) never fit.
+- `vllm-rerank` starts after `ingest` finishes, so Docling and two model servers never share the VM.
+
+### Stack-up status (2026-11-23): blocked
+
+- The Docker VM disk is full (`df /` in a container: 51.0G size, 0 available). Postgres crash-looped
+  with `No space left on device`. `docker system df` shows 22.9 GB of build cache (13.8 GB
+  reclaimable) and 26.6 GB of images, most from other projects. Freeing space is the user's call.
+- With 128 MiB KV the embed worker passed the memory check, then was killed (`exit code: -9`)
+  during its first forward pass. This run happened while the disk was full, so it needs a retry
+  after space is freed. If it is still killed, the VM needs more RAM (a Docker setting, the
+  user's call) or OpenSearch's heap must shrink below 512m.
+
 ## Retrieval settings and why
 
 - Chunk size 512 tokens of the embedding tokenizer (`CHUNK_MAX_TOKENS`). Docling's HybridChunker

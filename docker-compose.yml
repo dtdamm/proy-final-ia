@@ -26,7 +26,6 @@ x-vllm: &vllm
   environment:
     HF_TOKEN: ${HF_TOKEN:-}
     HF_HOME: /root/.cache/huggingface
-    VLLM_CPU_KVCACHE_SPACE: "1"
   volumes:
     - hf-cache:/root/.cache/huggingface
   healthcheck:
