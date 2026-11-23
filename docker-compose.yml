@@ -94,6 +94,10 @@ services:
   vllm-rerank:
     <<: *vllm
     command: ${RERANK_MODEL} --port 8000 ${VLLM_RERANK_ARGS:-}
+    # Ingest does not need the reranker; starting it afterwards keeps peak memory inside a 4 GB Docker VM.
+    depends_on:
+      ingest:
+        condition: service_completed_successfully
 
   # Optional: Ollama inside Compose (CPU only). Default is native Ollama on the Mac, see .env.example.
   ollama:
