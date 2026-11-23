@@ -200,7 +200,7 @@ services:
     image: ngrok/ngrok:3-alpine
     command: ["http", "frontend:80", "--log", "stdout"]
     environment:
-      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:?set NGROK_AUTHTOKEN in .env}
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}
     ports:
       - 127.0.0.1:4040:4040
     healthcheck:
