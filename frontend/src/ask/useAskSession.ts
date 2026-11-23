@@ -85,6 +85,7 @@ export function useAskSession(mode: Mode) {
         {
           onToken: (delta) => update(key, (t) => ({ status: 'streaming', answer: t.answer + delta })),
           onDone: (response) => {
+            if (ctrl.signal.aborted) return; // reset() ran meanwhile: don't re-store the cleared conversation id
             if (mode === 'chat') {
               conversationId.current = response.conversation_id;
               storage.set(response.conversation_id);
