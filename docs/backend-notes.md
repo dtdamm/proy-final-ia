@@ -1,0 +1,65 @@
+# Backend notes
+
+Details behind the backend, ingest and eval. The API contract lives in `docs/build-brief.md`;
+the database in `docs/schema.md`.
+
+## Models
+
+| Role | Model | Served by | Why |
+|---|---|---|---|
+| Embeddings | `Qwen/Qwen3-Embedding-0.6B` (1024 dims) | vLLM CPU | Small, multilingual, so Spanish Questions match English Chunks. |
+| Reranker | `BAAI/bge-reranker-v2-m3` | vLLM CPU (`/v1/rerank`) | Small multilingual cross-encoder that vLLM serves natively. |
+| Generator | `qwen3:4b` | Ollama, native on the Mac | Reliable tool calling at 4B, and Metal makes it fast enough. |
+| Figure descriptions | `qwen2.5vl:3b` | Ollama, native on the Mac | Small vision model that reads diagrams and chart labels. |
+
+- The vLLM image is `vllm/vllm-openai-cpu:latest-arm64`. The model servers run in bf16 with
+  `--max-model-len 1024`, because Docker Desktop on this Mac has 4 GB of RAM and fp32 does not fit.
+- Qwen3-Embedding is asymmetric: Questions get the instruction prefix in `EMBED_QUERY_PREFIX`,
+  Chunks get none. The index dimension comes from the first embedding, so switching models only
+  needs a re-ingest (`docker compose down`, `docker volume rm article-qa_osdata`, `up`).
+- All model names, URLs and vLLM args are `.env` settings (`.env.example`).
+
+## Retrieval settings and why
+
+- Chunk size 512 tokens of the embedding tokenizer (`CHUNK_MAX_TOKENS`). Docling's HybridChunker
+  splits by section first, then by tokens, and merges small peers, so most Chunks are one
+  paragraph group under one heading path. The heading path is prepended to each Chunk's text.
+- Hybrid search returns 20 Chunks (`HYBRID_TOP_K`), the reranker keeps 5 (`RERANK_TOP_K`).
+  20 is enough recall headroom for a 20-page article; 5 keeps the generator prompt short
+  for a 4B model on a laptop.
+- The hybrid pipeline min-max normalizes BM25 and kNN scores and averages them with equal weights.
+  The retrieval eval is where a different split would have to earn its place.
+- A Chunk is `table` when it contains a Docling table, serialized as Markdown. Each figure gets
+  its own `figure` Chunk: caption plus the vision model's description.
+
+## Running the eval
+
+`eval/questions.yaml` is written separately. With the stack up:
+
+```
+docker compose --profile eval run --rm eval eval.retrieval_eval   # -> eval/results/retrieval.md
+docker compose --profile eval run --rm eval eval.answer_eval      # -> eval/results/answers.md
+```
+
+`JUDGE_MODEL` picks the judge (default: the generator). A judge from the same family as the
+generator is a known bias; set `JUDGE_MODEL` to another Ollama model to reduce it.
+
+## Shortcuts and risks
+
+- Answer streaming diffs the partial structured output. If Ollama sends the whole tool call in one
+  chunk, the client gets one big token event instead of many small ones.
+- A client that disconnects from `/api/ask/stream` cancels the Turn; no failed Turn is recorded.
+- Docling merges a table with neighbouring text under the same heading into one Chunk; that Chunk
+  is tagged `table`.
+- Without `NGROK_AUTHTOKEN` in `.env` the `ngrok` container restarts in a loop; the rest of the
+  stack is unaffected.
+- Tests: the backend API tests run against a real Postgres (pgserver) with stubbed model servers.
+  The admin and eval tests were written alongside or after the code, not test-first.
+
+## Tests
+
+```
+.venv/bin/python -m pytest -c backend/pytest.ini --rootdir backend backend/tests
+.venv/bin/python -m pytest -c ingest/pytest.ini --rootdir ingest ingest/tests
+.venv/bin/python -m pytest -c eval/pytest.ini --rootdir eval eval/tests
+```
