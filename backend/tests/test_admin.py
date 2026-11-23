@@ -49,6 +49,9 @@ def test_turns_list_filters_and_detail_shows_retrieved_chunks(client):
     assert item["model"] == "stub-gen" and item["cached"] is False and item["tokens_in"] > 0
 
     assert client.get("/api/admin/turns", params={"mode": "single"}, auth=ADMIN).json()["total"] == 1
+    assert client.get("/api/admin/turns", params={"from": "2999-01-01"}, auth=ADMIN).json()["total"] == 0
+    today = item["created_at"][:10]
+    assert client.get("/api/admin/turns", params={"from": today, "to": today}, auth=ADMIN).json()["total"] == 2
 
     detail = client.get(f"/api/admin/turns/{item['turn_id']}", auth=ADMIN).json()
     assert set(detail["latency_ms"]) == {"retrieval", "rerank", "generation", "total"}

@@ -21,6 +21,8 @@ x-app-env: &app-env
 
 x-vllm: &vllm
   image: ${VLLM_CPU_IMAGE}
+  # vLLM's engine process exchanges tensors through /dev/shm; Docker's 64 MB default is too small.
+  shm_size: 512m
   environment:
     HF_TOKEN: ${HF_TOKEN:-}
     HF_HOME: /root/.cache/huggingface

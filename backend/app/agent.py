@@ -19,6 +19,7 @@ Rules:
 - If the Chunks do not support an answer, set `unanswerable` to true and say that the article
   does not cover it. Do not guess.
 - Reply in the same language as the Question.
+- Write plain text: no Markdown headings, tables or bold. Short paragraphs or "- " lists are fine.
 """
 
 

@@ -120,10 +120,10 @@ TURN_ITEM = """t.id AS turn_id, t.conversation_id, c.mode, t.question, t.answer,
 
 
 @router.get("/turns")
-async def turns(request: Request, limit: int = 50, offset: int = 0, mode: str | None = None,
-                model: str | None = None, q: str | None = None):
+async def turns(request: Request, limit: int = 50, offset: int = 0, frm: date | None = Query(None, alias="from"),
+                to: date | None = None, mode: str | None = None, model: str | None = None, q: str | None = None):
     svc = request.app.state.svc
-    where, args = _filters(None, None, mode, model, q)
+    where, args = _filters(frm, to, mode, model, q)
     [count] = await _rows(svc, f"SELECT count(*) AS total {FROM} WHERE {where}", args)
     items = await _rows(svc, f"""SELECT {TURN_ITEM} {FROM} WHERE {where}
         ORDER BY t.created_at DESC LIMIT %s OFFSET %s""", [*args, min(max(limit, 1), 500), max(offset, 0)])
