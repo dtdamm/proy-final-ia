@@ -1,0 +1,10 @@
+.venv/
+.git/
+.claude/
+.logs/
+.scratch/
+**/__pycache__/
+**/tests/
+frontend/node_modules/
+eval/results/
+*.pdf

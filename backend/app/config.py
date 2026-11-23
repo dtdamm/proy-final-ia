@@ -14,14 +14,14 @@ class Settings(BaseSettings):
 
     vllm_embed_url: str = "http://vllm-embed:8000"
     vllm_rerank_url: str = "http://vllm-rerank:8000"
-    embed_model: str = "nvidia/Nemotron-3-Embed-1B-BF16"
+    embed_model: str = "Qwen/Qwen3-Embedding-0.6B"
     # Asymmetric embedding models want different prefixes for Questions and Chunks.
     embed_query_prefix: str = ""
     embed_passage_prefix: str = ""
-    rerank_model: str = "nvidia/llama-nemotron-rerank-1b-v2"
+    rerank_model: str = "BAAI/bge-reranker-v2-m3"
 
     ollama_base_url: str = "http://host.docker.internal:11434"
-    generator_model: str = "nemotron-3-nano:4b"
+    generator_model: str = "qwen3:4b"
     vision_model: str = "qwen2.5vl:3b"
 
     admin_password: str = ""
