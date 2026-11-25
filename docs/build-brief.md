@@ -10,18 +10,20 @@ An agent that answers Questions about one Article (`1-s2.0-S0164121226003754-mai
 
 - Hardware: Apple M4, 16 GB, no NVIDIA GPU.
 - Model placement: `docs/adr/0001-model-serving-placement.md` and `docs/research/hardware-fit.md`.
-- vLLM (CPU image) serves the embedding model and the reranker.
-- Ollama serves the generator (`nemotron-3-nano` 4B) and `qwen2.5vl:3b` for Figure descriptions.
-- Final model names and whether Ollama runs inside Compose come from `docs/research/spike-results.md`, written by a running feasibility spike. Do not guess them; read that file.
+- vLLM (CPU image, in Docker) serves only the reranker, `BAAI/bge-reranker-v2-m3`: cross-encoder scoring on every query.
+- Ollama (native on the Mac, Metal) serves the generator `qwen3:4b-instruct` (thinking off, 512-token cap),
+  `qwen2.5vl:3b` for Figure descriptions, and the embeddings, `qwen3-embedding:0.6b` (1024 dims).
+- Why this split: two vLLM CPU servers plus Ollama and macOS pushed a 16 GB Mac into swap.
+  Memory figures and model reasons: `docs/backend-notes.md`.
 
 ## Stack roles (every one must be visibly used; a missing one costs 5 points)
 
 | Piece | Role |
 |---|---|
 | Docling | Parse the PDF with structure: sections, tables, figures with captions, references. Hierarchical chunking (HybridChunker) with section path + page metadata. |
-| Hugging Face | Source of the embedding and rerank models. |
-| vLLM | OpenAI-compatible server for embeddings (`/v1/embeddings`) and rerank/score. |
-| Ollama | Generator for the agent; `qwen2.5vl:3b` writes Figure descriptions at ingest. |
+| Hugging Face | Source of the rerank model and of the tokenizer that sizes Chunks (`Qwen/Qwen3-Embedding-0.6B`). |
+| vLLM | OpenAI-compatible rerank server (`/v1/rerank`): scores the hybrid top 20 on every query. |
+| Ollama | Generator for the agent; `qwen2.5vl:3b` writes Figure descriptions at ingest; embeddings for ingest and queries (`/v1/embeddings`). |
 | OpenSearch | One index: BM25 text field and `knn_vector` (HNSW, cosine, dimension = embedding dim). Hybrid search through a search pipeline with a normalization processor. |
 | Pydantic AI | The agent: tool `search_article`, typed output model, error handling. |
 | PostgreSQL | Conversations, Turns, retrieved Chunks per Turn, Turn metrics. Normalized, documented schema (`docs/schema.md`). |
@@ -32,9 +34,9 @@ An agent that answers Questions about one Article (`1-s2.0-S0164121226003754-mai
 
 ## Retrieval and answering
 
-- Pipeline: hybrid search top 20, keep the top 5, then the agent answers. The reranker (rerank 20 to 5)
-  is optional and off by default (`RERANK_ENABLED`); it does not fit an 8 GB Docker VM next to the
-  embedding server. See `docs/backend-notes.md`.
+- Pipeline: hybrid search top 20, rerank to the top 5, then the agent answers. The reranker is on by
+  default (`RERANK_ENABLED=true`). If it cannot be reached, the agent gets the hybrid top 5.
+  See `docs/backend-notes.md`.
 - Record the top-k and chunk size in the README, with the reason for each.
 - Answer only from the Article. Cite section and page. When nothing supports an answer, set `unanswerable=true` and say so instead of inventing one.
 - Reply in the Question's language. UI text is Spanish; code and docs are English.
@@ -43,7 +45,7 @@ An agent that answers Questions about one Article (`1-s2.0-S0164121226003754-mai
 ## HTTP API contract (backend at `/api`, frontend proxies `/api`)
 
 ```
-GET  /api/health -> {status, services:{postgres,redis,opensearch,vllm_embed,vllm_rerank,ollama}}
+GET  /api/health -> {status, services:{postgres,redis,opensearch,vllm_rerank,ollama}}   (ollama covers generator, vision and embeddings)
 
 POST /api/ask           body {question: str, mode: "chat"|"single", conversation_id?: uuid}
   -> AskResponse {conversation_id, turn_id, answer, unanswerable: bool, cached: bool,
@@ -74,13 +76,13 @@ GET /api/admin/turns/{id} -> item above + latency_ms by stage + retrieved: [{chu
 ## Evaluation (rubric criterion 4 plus extra points)
 
 - `eval/questions.yaml`: about 20 Questions. 15 or more are answerable; some ask about tables and figures. 5 are Unanswerable. Each has `expected_answer`, `expected_pages`, `type`.
-- Retrieval eval: BM25, kNN, hybrid, and hybrid+rerank when the reranker is running, scored with recall@5 and MRR against `expected_pages`. This is the evidence that hybrid search (and rerank, when on) help.
+- Retrieval eval: BM25, kNN, hybrid, and hybrid+rerank (when the reranker answers its health check), scored with recall@5 and MRR against `expected_pages`. This is the evidence that hybrid search (and rerank, when on) help.
 - Answer eval: run every Question through `/api/ask`. An LLM-as-judge scores faithfulness and answer relevance, and checks that Unanswerable questions are refused.
 - Results go in `eval/results/` as Markdown and are summarised in the README.
 
 ## Extra points targeted
 
-LLM-as-judge, streaming in the UI, Qwen-VL Figure descriptions. Reranking is optional (off by default) for memory reasons.
+LLM-as-judge, streaming in the UI, Qwen-VL Figure descriptions, reranking.
 
 ## Out of scope
 
