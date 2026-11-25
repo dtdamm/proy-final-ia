@@ -62,5 +62,5 @@ def test_turns_list_filters_and_detail_shows_retrieved_chunks(client):
 
 def test_health_reports_each_service(client):
     h = client.get("/api/health").json()
-    assert set(h["services"]) == {"postgres", "redis", "opensearch", "vllm_embed", "vllm_rerank", "ollama"}
+    assert set(h["services"]) == {"postgres", "redis", "opensearch", "vllm_rerank", "ollama"}
     assert h["status"] == "ok"

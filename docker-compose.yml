@@ -1,12 +1,12 @@
 # One `docker compose up` brings up the whole stack. Settings come from .env (see .env.example).
-# Start order: data stores and model servers -> ollama-pull -> ingest (one-shot) -> backend -> frontend -> ngrok.
+# Start order: data stores -> ollama-pull -> ingest (one-shot) -> backend, vllm-rerank -> frontend -> ngrok.
+# Model roles: vLLM (CPU) = reranker; native Ollama (Metal) = generator, Figure descriptions, embeddings.
 name: article-qa
 
 x-app-env: &app-env
   DATABASE_URL: postgresql://${POSTGRES_USER:-rag}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-rag}
   REDIS_URL: redis://redis:6379/0
   OPENSEARCH_URL: http://opensearch:9200
-  VLLM_EMBED_URL: http://vllm-embed:8000
   VLLM_RERANK_URL: http://vllm-rerank:8000
   EMBED_MODEL: ${EMBED_MODEL}
   RERANK_MODEL: ${RERANK_MODEL}
@@ -17,11 +17,14 @@ x-app-env: &app-env
   VISION_MODEL: ${VISION_MODEL}
   HYBRID_TOP_K: ${HYBRID_TOP_K:-20}
   RERANK_TOP_K: ${RERANK_TOP_K:-5}
-  RERANK_ENABLED: ${RERANK_ENABLED:-false}
+  RERANK_ENABLED: ${RERANK_ENABLED:-true}
+  GENERATOR_MAX_TOKENS: ${GENERATOR_MAX_TOKENS:-512}
   ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
 
 x-vllm: &vllm
   image: ${VLLM_CPU_IMAGE}
+  # Leave CPUs for macOS, Ollama and the rest of the stack (Docker has 10).
+  cpus: 4
   # vLLM's engine process exchanges tensors through /dev/shm; Docker's 64 MB default is too small.
   shm_size: 512m
   environment:
@@ -75,6 +78,7 @@ services:
       DISABLE_SECURITY_PLUGIN: "true"
       DISABLE_INSTALL_DEMO_CONFIG: "true"
       OPENSEARCH_JAVA_OPTS: -Xms256m -Xmx256m
+    cpus: 2
     ulimits:
       nofile: { soft: 65536, hard: 65536 }
     volumes:
@@ -87,15 +91,10 @@ services:
       start_period: 30s
     restart: unless-stopped
 
-  vllm-embed:
-    <<: *vllm
-    command: ${EMBED_MODEL} --port 8000 ${VLLM_EMBED_ARGS:-}
-
-  # Optional (extra points only): both vLLM CPU servers together do not fit in an 8 GB Docker VM.
-  # Enable with `--profile rerank` (or COMPOSE_PROFILES=rerank) and RERANK_ENABLED=true, on >10 GB of Docker RAM.
+  # The only vLLM server: the cross-encoder that scores the hybrid top 20 on every query.
+  # The backend does not wait for it: until it is healthy, Turns use the hybrid top 5.
   vllm-rerank:
     <<: *vllm
-    profiles: ["rerank"]
     command: ${RERANK_MODEL} --port 8000 ${VLLM_RERANK_ARGS:-}
     # Ingest does not need the reranker; starting it afterwards keeps Docling and two model servers apart.
     depends_on:
@@ -115,12 +114,12 @@ services:
       retries: 10
     restart: unless-stopped
 
-  # One-shot: pull the generator and the vision model into whichever Ollama OLLAMA_BASE_URL points at.
+  # One-shot: pull the generator, the vision model and the embedding model into whichever Ollama OLLAMA_BASE_URL points at.
   ollama-pull:
     image: curlimages/curl:8.20.0
     environment:
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
-      MODELS: ${GENERATOR_MODEL} ${VISION_MODEL}
+      MODELS: ${GENERATOR_MODEL} ${VISION_MODEL} ${EMBED_MODEL}
     extra_hosts:
       - host.docker.internal:host-gateway
     entrypoint: ["sh", "-c"]
@@ -138,7 +137,8 @@ services:
         required: false
     restart: "no"
 
-  # One-shot: Docling -> Chunks + Figure descriptions -> embeddings -> OpenSearch. Skips when the index has data.
+  # One-shot: Docling -> Chunks + Figure descriptions -> embeddings -> OpenSearch. Skips when the index has
+  # Chunks from EMBED_MODEL; re-embeds the stored Chunks (no Docling) when they came from another model.
   ingest:
     build:
       context: .
@@ -148,6 +148,7 @@ services:
       HF_TOKEN: ${HF_TOKEN:-}
       HF_HOME: /root/.cache/huggingface
       CHUNK_MAX_TOKENS: ${CHUNK_MAX_TOKENS:-512}
+      CHUNK_TOKENIZER: ${CHUNK_TOKENIZER:-Qwen/Qwen3-Embedding-0.6B}
       ARTICLE_PATH: /data/article.pdf
     volumes:
       - hf-cache:/root/.cache/huggingface
@@ -156,8 +157,6 @@ services:
       - host.docker.internal:host-gateway
     depends_on:
       opensearch:
-        condition: service_healthy
-      vllm-embed:
         condition: service_healthy
       ollama-pull:
         condition: service_completed_successfully
@@ -182,8 +181,6 @@ services:
       redis:
         condition: service_healthy
       opensearch:
-        condition: service_healthy
-      vllm-embed:
         condition: service_healthy
       ingest:
         condition: service_completed_successfully

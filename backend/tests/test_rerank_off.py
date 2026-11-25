@@ -1,4 +1,4 @@
-"""Reranker off (the default) or unreachable: the agent gets the hybrid top RERANK_TOP_K."""
+"""Reranker off (RERANK_ENABLED=false) or unreachable: the agent gets the hybrid top RERANK_TOP_K."""
 
 import pytest
 
@@ -8,7 +8,7 @@ from conftest import ADMIN
 
 @pytest.fixture
 def settings(db):
-    return Settings(database_url=db, admin_password="s3cret", generator_model="stub-gen")
+    return Settings(database_url=db, admin_password="s3cret", generator_model="stub-gen", rerank_enabled=False)
 
 
 def test_rerank_disabled_uses_hybrid_order_and_reports_disabled(client, servers):

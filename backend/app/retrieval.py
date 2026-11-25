@@ -1,4 +1,4 @@
-"""Retrieval over the Article index: query embedding (vLLM, cached in Redis), BM25, kNN and
+"""Retrieval over the Article index: query embedding (Ollama, cached in Redis), BM25, kNN and
 hybrid search (OpenSearch), and reranking (vLLM). Ingest and eval reuse this module."""
 
 import hashlib
@@ -17,10 +17,12 @@ log = logging.getLogger(__name__)
 HYBRID_WEIGHTS = [0.5, 0.5]
 
 
-def index_body(dim: int) -> dict:
+def index_body(dim: int, embed_model: str) -> dict:
     return {
         "settings": {"index": {"knn": True, "number_of_shards": 1, "number_of_replicas": 0}},
         "mappings": {
+            # Ingest compares this with EMBED_MODEL and re-embeds the Chunks when they differ.
+            "_meta": {"embed_model": embed_model},
             "properties": {
                 "chunk_id": {"type": "keyword"},
                 "text": {"type": "text", "analyzer": "english"},
@@ -86,7 +88,7 @@ class Retriever:
 
     async def embed(self, texts: list[str]) -> list[list[float]]:
         r = await self.http.post(
-            f"{self.s.vllm_embed_url}/v1/embeddings", json={"model": self.s.embed_model, "input": texts}
+            f"{self.s.ollama_base_url}/v1/embeddings", json={"model": self.s.embed_model, "input": texts}
         )
         r.raise_for_status()
         return [d["embedding"] for d in sorted(r.json()["data"], key=lambda d: d["index"])]

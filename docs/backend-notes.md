@@ -7,38 +7,60 @@ the database in `docs/schema.md`.
 
 | Role | Model | Served by | Why |
 |---|---|---|---|
-| Embeddings | `Qwen/Qwen3-Embedding-0.6B` (1024 dims) | vLLM CPU | Small, multilingual, so Spanish Questions match English Chunks. |
-| Reranker (optional, off by default) | `BAAI/bge-reranker-v2-m3` | vLLM CPU (`/v1/rerank`) | Small multilingual cross-encoder that vLLM serves natively. |
-| Generator | `qwen3:4b` | Ollama, native on the Mac | Reliable tool calling at 4B, and Metal makes it fast enough. |
+| Embeddings | `qwen3-embedding:0.6b` (1024 dims) | Ollama, native on the Mac | Small, multilingual, so Spanish Questions match English Chunks. Metal makes it fast and keeps it out of the Docker VM. |
+| Reranker (on) | `BAAI/bge-reranker-v2-m3` | vLLM CPU in Docker (`/v1/rerank`) | Small multilingual cross-encoder that vLLM serves natively. |
+| Generator | `qwen3:4b-instruct`, thinking off, at most 512 output tokens | Ollama, native on the Mac | The smallest model tried that still calls `search_article` and cites pages. Thinking off and the token cap keep answers fast on a laptop. |
 | Figure descriptions | `qwen2.5vl:3b` | Ollama, native on the Mac | Small vision model that reads diagrams and chart labels. |
 
-- The vLLM image is `vllm/vllm-openai-cpu:latest-arm64`. The model servers run in bf16 with
-  `--max-model-len 1024` to keep memory down; fp32 did not fit the original 4 GB Docker VM.
+- Retrieval: hybrid search (BM25 + kNN) takes the top 20, then the reranker keeps the top 5
+  (`RERANK_TOP_K`). When the reranker cannot be reached, the agent gets the hybrid top 5, the
+  Turn stores `latency_rerank_ms = 0` and `rerank_score = NULL`, and `/api/health` reports it.
+- `/api/health` checks `ollama` and `vllm_rerank`. There is no separate embedding server.
+- The vLLM image is `vllm/vllm-openai-cpu:latest-arm64`. The reranker runs in bf16 with
+  `--max-model-len 1024`, limited to 4 CPUs; OpenSearch is limited to 2.
 - Qwen3-Embedding is asymmetric: Questions get the instruction prefix in `EMBED_QUERY_PREFIX`,
-  Chunks get none. The index dimension comes from the first embedding, so switching models only
-  needs a re-ingest (`docker compose down`, `docker volume rm article-qa_osdata`, `up`).
+  Chunks get none.
+- Forced reindex: the index stores its embedding model in the mapping (`_meta.embed_model`). When
+  `EMBED_MODEL` changes, ingest reads the stored Chunks back, re-embeds them and recreates the
+  index. Docling does not run again and no Docker volume is removed.
 - All model names, URLs and vLLM args are `.env` settings (`.env.example`).
 
-## Docker memory: 8 GB, reranker off
+### Generator choice and answer format
 
-Docker Desktop needs 8 GB of RAM with the reranker off (the default). Measured with `docker stats`
-(10 s samples, 2026-11-23):
+- `qwen3:4b` (2507) only ships as a thinking model, so the generator is `qwen3:4b-instruct`. The
+  backend sends `reasoning_effort: none` and `max_tokens: GENERATOR_MAX_TOKENS` (512).
+- With thinking off, the model rarely calls an output tool, so the agent reads a plain-text
+  reply instead: the answer, citations like "(Section 4.2, p. 7)", and a last line
+  `Chunks: <ids>`. A reply that starts with `UNANSWERABLE:` marks the Question unanswerable.
+  The `answer_question` output tool stays for models that do call it.
+- Faster models were tried for speed on a laptop and rejected (4 test Questions, one Chunk each,
+  2026-11-24):
 
-| Container | Peak | Steady |
+| Model | Called `search_article` | Cited a Chunk | Output tokens |
+|---|---|---|---|
+| `qwen3:1.7b` | 2 of 4 | 0 of 4 | 46-90 |
+| `qwen2.5:3b` | 1 of 4 | 0 of 4 | |
+| `qwen3:4b-instruct` | 4 of 4 | 4 of 4 | 77-94 |
+
+  `qwen3:1.7b` often printed the tool call as text; `qwen2.5:3b` said the article did not cover
+  a topic without searching.
+
+## Memory with the reranker on (16 GB Mac, 2026-11-23)
+
+Docker Desktop has 7.75 GiB RAM. Measured with `docker stats` and `ps` (10 s samples, full
+stack, a forced reindex and several `/api/ask` calls). Nothing was OOM-killed.
+
+| Process | Peak | Steady |
 |---|---|---|
-| vllm-embed | about 4.2-4.9 GiB (model load) | about 3.0 GiB |
-| vllm-rerank | about 4.3 GiB or more (still loading when killed) | about 3.2 GiB |
-| ingest (Docling) | about 2.5 GiB | exits when done |
-| opensearch | about 0.7 GiB | about 0.55 GiB |
-| postgres, redis | under 60 MiB each | |
+| vllm-rerank | 6.1 GiB (model load) | about 4.6 GiB |
+| opensearch | about 0.7 GiB | about 0.6 GiB |
+| ingest (re-embed only, no Docling) | about 0.6 GiB | exits when done |
+| backend | about 0.25 GiB | about 0.15 GiB |
+| postgres, redis, ngrok, frontend | under 60 MiB each | |
+| Ollama on the Mac (generator + embeddings) | about 3.8 GiB RSS | |
 
-- The reranker is optional because both vLLM CPU servers together do not fit in 8 GB: on a 7.75 GiB
-  VM, vllm-embed was OOM-killed while vllm-rerank loaded, on 6.3 GiB too.
-- To use it anyway: give Docker more than 10 GB, then `docker compose --profile rerank up` (or
-  `COMPOSE_PROFILES=rerank` in `.env`) with `RERANK_ENABLED=true`.
-- With `RERANK_ENABLED=false`, or when the reranker cannot be reached, the agent gets the hybrid
-  top `RERANK_TOP_K`. The Turn stores `latency_rerank_ms = 0` and `rerank_score = NULL`, and
-  `/api/health` reports `vllm_rerank: "disabled"`.
+- The reranker is slow on CPU: about 45-53 s for 20 Chunks, more than generation (15-37 s).
+  Set `RERANK_ENABLED=false` for faster answers at some cost in ranking quality.
 - The retrieval eval runs hybrid+rerank only when the reranker answers its health check;
   otherwise it reports BM25, kNN and hybrid.
 

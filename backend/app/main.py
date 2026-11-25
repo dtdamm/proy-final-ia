@@ -19,11 +19,15 @@ from .schemas import AskRequest, AskResponse, ConversationOut
 from .service import ConversationNotFound, Services, TurnFailed, run_turn
 
 
-def _ollama_model(s: Settings) -> Model:
+def _ollama_model(s: Settings, http_client: httpx.AsyncClient | None = None) -> Model:
     from pydantic_ai.models.ollama import OllamaModel
+    from pydantic_ai.models.openai import OpenAIChatModelSettings
     from pydantic_ai.providers.ollama import OllamaProvider
 
-    return OllamaModel(s.generator_model, provider=OllamaProvider(base_url=f"{s.ollama_base_url}/v1"))
+    # Thinking off and a short cap: qwen3 thinking produced ~4,800 tokens for a one-sentence answer.
+    settings = OpenAIChatModelSettings(openai_reasoning_effort="none", max_tokens=s.generator_max_tokens)
+    provider = OllamaProvider(base_url=f"{s.ollama_base_url}/v1", http_client=http_client)
+    return OllamaModel(s.generator_model, provider=provider, settings=settings)
 
 
 def create_app(settings: Settings | None = None, *, model: Model | None = None,

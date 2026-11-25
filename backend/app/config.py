@@ -12,18 +12,22 @@ class Settings(BaseSettings):
     opensearch_index: str = "article_chunks"
     opensearch_pipeline: str = "hybrid-pipeline"
 
-    vllm_embed_url: str = "http://vllm-embed:8000"
     vllm_rerank_url: str = "http://vllm-rerank:8000"
-    embed_model: str = "Qwen/Qwen3-Embedding-0.6B"
+    # Embeddings come from Ollama (same server as the generator), the reranker from vLLM.
+    embed_model: str = "qwen3-embedding:0.6b"
+    # Hugging Face tokenizer that sizes Chunks at ingest: the same Qwen3-Embedding-0.6B tokenizer.
+    chunk_tokenizer: str = "Qwen/Qwen3-Embedding-0.6B"
     # Asymmetric embedding models want different prefixes for Questions and Chunks.
     embed_query_prefix: str = ""
     embed_passage_prefix: str = ""
     rerank_model: str = "BAAI/bge-reranker-v2-m3"
-    # Off by default: both vLLM CPU servers together do not fit in an 8 GB Docker VM.
-    rerank_enabled: bool = False
+    # When the reranker cannot be reached, the hybrid top RERANK_TOP_K is used instead.
+    rerank_enabled: bool = True
 
     ollama_base_url: str = "http://host.docker.internal:11434"
-    generator_model: str = "qwen3:4b"
+    # The instruct build: Ollama's plain qwen3:4b tag is the thinking-only 2507 model and ignores think=false.
+    generator_model: str = "qwen3:4b-instruct"
+    generator_max_tokens: int = 512
     vision_model: str = "qwen2.5vl:3b"
 
     admin_password: str = ""

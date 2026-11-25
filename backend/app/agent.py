@@ -1,9 +1,10 @@
 """The Pydantic AI agent: one tool (`search_article`) and a typed Answer."""
 
+import re
 from dataclasses import dataclass, field
 
 from pydantic import BaseModel, Field
-from pydantic_ai import Agent, RunContext
+from pydantic_ai import Agent, RunContext, TextOutput, ToolOutput
 
 from .retrieval import RetrievedChunk, Retriever
 
@@ -14,12 +15,13 @@ generation: A multi-vocal literature review" (Journal of Systems and Software).
 Rules:
 - Always call `search_article` before answering. You may call it again with a rephrased query.
 - Answer only from the Chunks it returns. Never use outside knowledge.
-- Cite the section and page of every claim, like "(Section 4.2, p. 7)", and list the ids of the
-  Chunks you used in `cited_chunk_ids`.
-- If the Chunks do not support an answer, set `unanswerable` to true and say that the article
+- Cite the section and page of every claim, like "(Section 4.2, p. 7)".
+- If the Chunks do not support an answer, start with "UNANSWERABLE:" and say that the article
   does not cover it. Do not guess.
 - Reply in the same language as the Question.
-- Write plain text: no Markdown headings, tables or bold. Short paragraphs or "- " lists are fine.
+- Write plain text, not JSON: no Markdown headings, tables or bold. Short paragraphs or "- "
+  lists are fine.
+- End with one line "Chunks: " followed by the ids of the Chunks you used, comma-separated.
 """
 
 
@@ -38,7 +40,26 @@ class AgentDeps:
     rerank_ms: int = 0
 
 
-agent = Agent(deps_type=AgentDeps, output_type=Answer, instructions=INSTRUCTIONS, retries={"tools": 1, "output": 2})
+UNANSWERABLE = "UNANSWERABLE:"
+CHUNK_ID = re.compile(r"\b[0-9a-f]{16}\b")
+
+
+def answer_from_text(text: str) -> Answer:
+    """Reads the plain-text reply format from INSTRUCTIONS. Also called on partial text while streaming."""
+    body, sep, ids = text.rpartition("Chunks:")
+    if not sep:
+        body, ids = text, ""
+    body = body.strip()
+    unanswerable = body.startswith(UNANSWERABLE)
+    return Answer(unanswerable=unanswerable, answer=body.removeprefix(UNANSWERABLE).strip(),
+                  cited_chunk_ids=CHUNK_ID.findall(ids))
+
+
+# Plain text is the main path: qwen3:4b-instruct with thinking off answered in text (or bare JSON)
+# instead of calling an output tool. The tool stays for models that call it.
+answer_tool = ToolOutput(Answer, name="answer_question", description="Give the final Answer to the user.")
+agent = Agent(deps_type=AgentDeps, output_type=[TextOutput(answer_from_text), answer_tool],
+              instructions=INSTRUCTIONS, retries={"tools": 1, "output": 2})
 
 
 @agent.tool
