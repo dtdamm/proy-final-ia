@@ -242,7 +242,7 @@ export function mockApi(): Plugin {
 
         if (path === '/api/health') {
           const up = 'ok';
-          return json(res, 200, { status: up, services: { postgres: up, redis: up, opensearch: up, vllm_embed: up, vllm_rerank: up, ollama: up } });
+          return json(res, 200, { status: up, services: { postgres: up, redis: up, opensearch: up, vllm_rerank: up, ollama: up } });
         }
         if (path === '/api/ask/stream' && req.method === 'POST') return streamAnswer(req, res);
         if (path === '/api/ask' && req.method === 'POST') {

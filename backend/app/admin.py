@@ -48,9 +48,8 @@ async def health(svc) -> dict:
         probe("postgres", pg),
         probe("redis", svc.redis.ping),
         probe("opensearch", lambda: get_ok(f"{s.opensearch_url}/_cluster/health")),
-        probe("vllm_embed", lambda: get_ok(f"{s.vllm_embed_url}/health")),
         probe("vllm_rerank", rerank),
-        probe("ollama", lambda: get_ok(f"{s.ollama_base_url}/api/version")),
+        probe("ollama", lambda: get_ok(f"{s.ollama_base_url}/api/version")),  # generator, vision and embeddings
     ))
     if not s.rerank_enabled:
         results["vllm_rerank"] = "disabled"
