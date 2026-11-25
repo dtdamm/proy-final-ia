@@ -3,6 +3,7 @@ The document is built in code, the tokenizer counts words, and vLLM/OpenSearch a
 
 import asyncio
 import json
+from dataclasses import asdict
 
 import httpx
 from docling_core.transforms.chunker.tokenizer.base import BaseTokenizer
@@ -76,8 +77,10 @@ def test_build_chunks_keeps_section_path_page_tables_and_figure_descriptions():
 
 
 class OpenSearchAndEmbed:
-    def __init__(self, count=0):
+    def __init__(self, count=0, indexed_model="qwen3-embedding:0.6b", stored=()):
         self.count = count
+        self.indexed_model = indexed_model
+        self.stored = stored
         self.requests: list[tuple[str, str, object]] = []
 
     def handler(self, request: httpx.Request) -> httpx.Response:
@@ -87,6 +90,11 @@ class OpenSearchAndEmbed:
         if path == "/v1/embeddings":
             inputs = json.loads(body)["input"]
             return httpx.Response(200, json={"data": [{"index": i, "embedding": [0.1, 0.2, 0.3, 0.4]} for i, _ in enumerate(inputs)]})
+        if path.endswith("/_mapping"):
+            meta = {"_meta": {"embed_model": self.indexed_model}} if self.indexed_model else {}
+            return httpx.Response(200, json={"article_chunks": {"mappings": meta}})
+        if path.endswith("/_search"):
+            return httpx.Response(200, json={"hits": {"hits": [{"_source": {**asdict(c), "embedding": [9.0]}} for c in self.stored]}})
         if path.endswith("/_count"):
             return httpx.Response(200 if self.count is not None else 404, json={"count": self.count or 0})
         if path == "/_bulk":
@@ -112,6 +120,7 @@ def test_ingest_creates_index_with_embedding_dimension_pipeline_and_bulk_indexes
     assert json.loads(by_path[("POST", "/v1/embeddings")])["input"] == ["passage: alpha", "passage: beta"]
     mapping = json.loads(by_path[("PUT", "/article_chunks")])
     assert mapping["mappings"]["properties"]["embedding"]["dimension"] == 4
+    assert mapping["mappings"]["_meta"] == {"embed_model": "qwen3-embedding:0.6b"}
     assert ("PUT", "/_search/pipeline/hybrid-pipeline") in by_path
     lines = [json.loads(line) for line in by_path[("POST", "/_bulk")].splitlines()]
     assert lines[0] == {"index": {"_index": "article_chunks", "_id": "a1"}}
@@ -123,4 +132,17 @@ def test_ingest_skips_when_index_already_has_chunks():
     called = []
 
     assert asyncio.run(ingest(httpx.AsyncClient(transport=httpx.MockTransport(stub.handler)), Settings(), lambda: called.append(1) or CHUNKS)) == 0
-    assert called == [] and [p for _, p, _ in stub.requests] == ["/article_chunks/_count"]
+    assert called == [] and [p for _, p, _ in stub.requests] == ["/article_chunks/_count", "/article_chunks/_mapping"]
+
+
+def test_ingest_reembeds_stored_chunks_when_the_index_has_another_embedding_model():
+    stub = OpenSearchAndEmbed(count=2, indexed_model=None, stored=CHUNKS)  # index written before _meta existed
+    called = []
+
+    assert asyncio.run(ingest(httpx.AsyncClient(transport=httpx.MockTransport(stub.handler)), Settings(), lambda: called.append(1) or [])) == 2
+
+    assert called == []  # no Docling run: the stored Chunks are reused
+    methods_paths = [(m, p) for m, p, _ in stub.requests]
+    assert methods_paths.index(("DELETE", "/article_chunks")) < methods_paths.index(("PUT", "/article_chunks"))
+    lines = [json.loads(line) for line in dict(((m, p), b) for m, p, b in stub.requests)[("POST", "/_bulk")].splitlines()]
+    assert [l["chunk_id"] for l in lines[1::2]] == ["a1", "b2"] and lines[1]["embedding"] == [0.1, 0.2, 0.3, 0.4]

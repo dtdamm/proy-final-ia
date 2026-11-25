@@ -1,7 +1,9 @@
-"""Ingest the Article: Docling -> Chunks (text, Markdown tables, Figure descriptions) -> vLLM
+"""Ingest the Article: Docling -> Chunks (text, Markdown tables, Figure descriptions) -> Ollama
 embeddings -> OpenSearch (BM25 + kNN index and the hybrid search pipeline).
 
-Run once by the `ingest` Compose service; it does nothing when the index already has Chunks."""
+Run by the `ingest` Compose service. It does nothing when the index already has Chunks embedded with
+EMBED_MODEL. When the index holds Chunks from another embedding model, it re-embeds those stored
+Chunks (no Docling run) and recreates the index."""
 
 import asyncio
 import base64
@@ -108,23 +110,37 @@ def ollama_describer(base_url: str, model: str) -> DescribeFigure:
     return describe
 
 
+async def _indexed_chunks(http: httpx.AsyncClient, s: Settings) -> list[Chunk]:
+    """The Chunks already in the index, without their embeddings (the Article has a few hundred at most)."""
+    body = {"size": 10000, "query": {"match_all": {}}, "_source": {"excludes": ["embedding"]}}
+    r = await http.post(f"{s.opensearch_url}/{s.opensearch_index}/_search", json=body)
+    r.raise_for_status()
+    return [Chunk(**{f: h["_source"][f] for f in Chunk.__dataclass_fields__}) for h in r.json()["hits"]["hits"]]
+
+
 async def ingest(http: httpx.AsyncClient, s: Settings, load_chunks: Callable[[], list[Chunk]]) -> int:
-    """Index the Chunks unless the index already has some. Returns how many were indexed."""
+    """Index the Chunks unless the index already has them embedded with EMBED_MODEL. Returns how many were indexed."""
     index_url = f"{s.opensearch_url}/{s.opensearch_index}"
     r = await http.get(f"{index_url}/_count")
-    if r.status_code == 200 and r.json()["count"] > 0:
-        log.info("index %s already has %d chunks, skipping", s.opensearch_index, r.json()["count"])
-        return 0
-
-    chunks = load_chunks()
+    count = r.json()["count"] if r.status_code == 200 else 0
+    if count:
+        mapping = (await http.get(f"{index_url}/_mapping")).json()
+        indexed_model = mapping[s.opensearch_index]["mappings"].get("_meta", {}).get("embed_model")
+        if indexed_model == s.embed_model:
+            log.info("index %s already has %d chunks from %s, skipping", s.opensearch_index, count, s.embed_model)
+            return 0
+        log.info("index %s was embedded with %s, re-embedding with %s", s.opensearch_index, indexed_model, s.embed_model)
+        chunks = await _indexed_chunks(http, s)
+    else:
+        chunks = load_chunks()
     retriever = Retriever(http, s)
     vectors: list[list[float]] = []
     for i in range(0, len(chunks), EMBED_BATCH):
         vectors += await retriever.embed([s.embed_passage_prefix + c.text for c in chunks[i : i + EMBED_BATCH]])
 
-    if r.status_code == 200:  # exists but empty: recreate so the mapping matches the embedding size
+    if r.status_code == 200:  # recreate so the mapping matches the embedding size and model
         (await http.delete(index_url)).raise_for_status()
-    (await http.put(index_url, json=index_body(len(vectors[0])))).raise_for_status()
+    (await http.put(index_url, json=index_body(len(vectors[0]), s.embed_model))).raise_for_status()
     (await http.put(f"{s.opensearch_url}/_search/pipeline/{s.opensearch_pipeline}", json=PIPELINE_BODY)).raise_for_status()
 
     lines = []
@@ -166,7 +182,7 @@ def main() -> None:
     s = get_settings()
 
     def load() -> list[Chunk]:
-        tokenizer = HuggingFaceTokenizer.from_pretrained(s.embed_model, max_tokens=int(os.environ.get("CHUNK_MAX_TOKENS", "512")))
+        tokenizer = HuggingFaceTokenizer.from_pretrained(s.chunk_tokenizer, max_tokens=int(os.environ.get("CHUNK_MAX_TOKENS", "512")))
         doc = convert(os.environ.get("ARTICLE_PATH", "/data/article.pdf"))
         return build_chunks(doc, tokenizer, ollama_describer(s.ollama_base_url, s.vision_model))
 
