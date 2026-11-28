@@ -46,7 +46,7 @@ Admin login in mock mode: `admin` / `admin`.
 3. The backend returns `WWW-Authenticate` on 401. nginx hides it on `/api/admin/` so the browser does not show its own login box. Under `npm run dev` the Vite proxy does not hide it.
 4. Answers render as plain text with line breaks, not Markdown.
 5. Model names in the mock are guesses.
-6. nginx fails to start if the `backend` host does not resolve, so compose needs `depends_on: backend`.
+6. nginx resolves `backend` through Docker's DNS (`resolver 127.0.0.11`, 10 s cache) on each request, so a recreated backend with a new IP keeps working without restarting the frontend.
 
 ## Known limits
 
