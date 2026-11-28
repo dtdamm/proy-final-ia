@@ -12,12 +12,16 @@ import httpx
 from psycopg_pool import AsyncConnectionPool
 from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
 from pydantic_ai.models import Model
+from pydantic_ai.usage import RunUsage
 
 from . import store
 from .agent import AgentDeps, agent
 from .config import Settings
 from .retrieval import RetrievedChunk, Retriever
 from .schemas import AskRequest, AskResponse, Citation, Metrics, StageLatency
+
+
+SEARCH_REMINDER = "\n\n(Call search_article before answering. Figures and tables are described in the article text.)"
 
 
 @dataclass
@@ -102,15 +106,27 @@ async def run_turn(svc: Services, req: AskRequest) -> AsyncIterator[str | AskRes
 
     deps = AgentDeps(retriever=svc.retriever)
     gen_start = time.perf_counter()
+    usage = RunUsage()
     try:
-        async with agent.run_stream(req.question, model=svc.model, deps=deps, message_history=history) as run:
-            sent = ""
-            async for partial in run.stream_output(debounce_by=None):
-                if partial.answer.startswith(sent) and len(partial.answer) > len(sent):
-                    yield partial.answer[len(sent):]
-                    sent = partial.answer
-            out = await run.get_output()
-            usage = run.usage
+        # The model sometimes answers before calling search_article (it refused "According to Fig. 2a ..."
+        # without searching). run_stream() cannot retry once output has started, so drop that attempt
+        # before any text reaches the client and run once more with a reminder to search.
+        for prompt in (req.question, req.question + SEARCH_REMINDER):
+            async with agent.run_stream(prompt, model=svc.model, deps=deps, message_history=history) as run:
+                sent = ""
+                skipped_search = False
+                async for partial in run.stream_output(debounce_by=None):
+                    if not deps.retrieved:
+                        skipped_search = True
+                        break
+                    if partial.answer.startswith(sent) and len(partial.answer) > len(sent):
+                        yield partial.answer[len(sent):]
+                        sent = partial.answer
+                usage += run.usage
+                if skipped_search and prompt == req.question:
+                    continue
+                out = await run.get_output()
+                break
     except Exception as e:  # tool, model or output-validation failure: keep the failed Turn for /admin
         await store.record_turn(svc.pool, store.TurnRecord(
             conversation_id=cid, question=req.question, model=s.generator_model, error=f"{type(e).__name__}: {e}",

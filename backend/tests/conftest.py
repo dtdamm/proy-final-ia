@@ -88,7 +88,16 @@ class Generator:
 
     def __init__(self):
         self.unanswerable = False
+        self.skip_search_once = False  # first reply is a refusal without calling search_article
         self.prompts: list[list[str]] = []
+
+    def _skips_search(self) -> bool:
+        if self.skip_search_once:
+            self.skip_search_once = False
+            return True
+        return False
+
+    _REFUSAL = {"unanswerable": True, "answer": "Not in the article.", "cited_chunk_ids": []}
 
     def _final_args(self, messages) -> dict:
         self.prompts.append([p.content for m in messages for p in getattr(m, "parts", []) if isinstance(p, UserPromptPart)])
@@ -102,12 +111,17 @@ class Generator:
         }
 
     def fn(self, messages, info: AgentInfo) -> ModelResponse:
-        if not _tool_returns(messages[-1:]):
+        if self._skips_search():
+            return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, self._REFUSAL)])
+        if not _tool_returns(messages[-1:]) or _tool_returns(messages[-1:])[-1].tool_name != "search_article":
             return ModelResponse(parts=[ToolCallPart("search_article", {"query": "q"})])
         return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, self._final_args(messages))])
 
     async def stream_fn(self, messages, info: AgentInfo):
-        if not _tool_returns(messages[-1:]):
+        if self._skips_search():
+            yield {0: DeltaToolCall(name=info.output_tools[0].name, json_args=json.dumps(self._REFUSAL))}
+            return
+        if not _tool_returns(messages[-1:]) or _tool_returns(messages[-1:])[-1].tool_name != "search_article":
             yield {0: DeltaToolCall(name="search_article", json_args='{"query": "q"}')}
             return
         args = json.dumps(self._final_args(messages), ensure_ascii=False)

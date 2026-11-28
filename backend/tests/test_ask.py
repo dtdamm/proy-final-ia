@@ -73,6 +73,15 @@ def test_unanswerable_question_is_refused_without_citations(client, generator):
     assert out["answer"] == "El artículo no trata ese tema."
 
 
+def test_answer_without_searching_is_retried_after_a_search(client, generator, servers):
+    generator.skip_search_once = True
+    out = ask(client, "According to Fig. 2a, which year had the most studies?")
+
+    assert servers.calls["search"] >= 1
+    assert out["unanswerable"] is False
+    assert out["citations"] != []
+
+
 def test_unknown_conversation_is_404(client):
     missing = "00000000-0000-0000-0000-000000000000"
     assert client.get(f"/api/conversations/{missing}").status_code == 404
