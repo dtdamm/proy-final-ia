@@ -56,6 +56,13 @@ def test_retrieval_eval_without_reranker_reports_three_methods():
     assert list(scores) == ["bm25", "knn", "hybrid"]
 
 
+def test_retrieval_eval_candidate_pool_uses_larger_k():
+    pool = asyncio.run(retrieval_eval.evaluate(FakeRetriever(), QUESTIONS, ["hybrid"], k=7))
+    assert pool == {"hybrid": (1.0, 0.5)}
+    md = retrieval_eval.to_markdown({"hybrid": (0.0, 0.0)}, 1, pool, 7)
+    assert "## Candidate pool for the reranker (top 7)" in md and "| hybrid | 1.000 | 0.500 |" in md
+
+
 def test_answer_eval_judges_answers_and_checks_refusals():
     def api(request: httpx.Request) -> httpx.Response:
         refuse = b"France" in request.content
